@@ -6,6 +6,7 @@
 #import <IOKit/hid/IOHIDKeys.h>
 #import <IOKit/hid/IOHIDUsageTables.h>
 #import <IOKit/hidsystem/IOHIDUserDevice.h>
+#import <IOKit/hidsystem/IOHIDLib.h>
 #import <mach/mach_time.h>
 
 // Same identity as the command-line experiment that was verified on hardware.
@@ -102,6 +103,18 @@ static BOOL IsVirtual(IOHIDDeviceRef device) {
     CGRequestPostEventAccess();
 }
 
++ (VTConsent)inputMonitoringConsent {
+    switch (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)) {
+        case kIOHIDAccessTypeGranted: return VTConsentAllowed;
+        case kIOHIDAccessTypeDenied: return VTConsentDenied;
+        default: return VTConsentNotAsked;
+    }
+}
+
++ (NSString *)inputMonitoringDeniedReason {
+    return @"Virtual Touch isn't allowed to read the touchscreen. Allow it under Privacy & Security → Input Monitoring, then quit and reopen Virtual Touch.";
+}
+
 #pragma mark - Start and stop
 
 - (BOOL)startWithPanel:(VTPanel *)panel displayUUID:(NSString *)displayUUID reason:(NSString **)reason {
@@ -145,8 +158,10 @@ static BOOL IsVirtual(IOHIDDeviceRef device) {
     IOHIDManagerScheduleWithRunLoop(_manager, CFRunLoopGetMain(), kCFRunLoopCommonModes);
 
     IOReturn result = IOHIDManagerOpen(_manager, kIOHIDOptionsTypeSeizeDevice);
+    // The system's refusal has its own code, and its own way out.
+    if (result == kIOReturnNotPermitted) return VTForwarder.inputMonitoringDeniedReason;
     if (result != kIOReturnSuccess) {
-        return [NSString stringWithFormat:@"Could not open the panel (%#x). It may be in use, or input monitoring is not allowed.", result];
+        return [NSString stringWithFormat:@"Couldn't open the touchscreen (%#x). Another app may be using it.", result];
     }
 
     NSSet *devices = CFBridgingRelease(IOHIDManagerCopyDevices(_manager));

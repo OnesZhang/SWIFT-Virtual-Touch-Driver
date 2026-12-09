@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // With arguments the app behaves as the original command-line experiment, so scripted tests
 // keep working; without them it is a menu bar app.
@@ -77,16 +77,43 @@ func runSelfTest(full: String, expected: String, expectedHand: String? = nil) ->
     let same = touch.data == expectedData
     print(same ? "self-test passed: identical to the verified \(expectedData.count)-byte descriptor"
                : "self-test FAILED: differs from the verified \(expectedData.count)-byte descriptor")
+    guard TouchDecision.selfTest(), SessionMarker.selfTest(), Placement.selfTest() else { return 1 }
     return same ? 0 : 1
+}
+
+/// Two copies would fight over the touchscreen, and each would show its own menu bar icon.
+@MainActor
+func quitIfAnotherCopyIsRunning() {
+    guard let identifier = Bundle.main.bundleIdentifier,
+          NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) else { return }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let alert = NSAlert()
+    alert.messageText = "Virtual Touch is already running"
+    alert.informativeText = "Quit the copy that is running from its menu bar icon, then open this one again."
+    application.activate(ignoringOtherApps: true)
+    alert.runModal()
+    exit(0)
 }
 
 let arguments = CommandLine.arguments
 if arguments.count == 4 || arguments.count == 5, arguments[1] == "--selftest" {
     exit(runSelfTest(full: arguments[2], expected: arguments[3], expectedHand: arguments.count == 5 ? arguments[4] : nil))
+} else if arguments.count >= 3, arguments[1] == "--snapshot" {
+    exit(MainActor.assumeIsolated { writeSnapshots(to: arguments[2], options: Array(arguments.dropFirst(3))) })
+} else if arguments.count >= 2, arguments[1] == "--exercise-menu" {
+    exit(MainActor.assumeIsolated { exerciseMenuBar() })
 } else if arguments.count > 1, !arguments[1].hasPrefix("-") {
     let argv = UnsafeMutableRawPointer(CommandLine.unsafeArgv)
         .assumingMemoryBound(to: UnsafePointer<CChar>.self)
     exit(VTLegacyMain(CommandLine.argc, argv))
 } else {
-    VirtualTouchApp.main()
+    MainActor.assumeIsolated {
+        quitIfAnotherCopyIsRunning()
+        let application = NSApplication.shared
+        let delegate = AppDelegate(model: ForwardingModel())
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
 }
