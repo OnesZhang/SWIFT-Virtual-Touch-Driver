@@ -5,8 +5,27 @@ import AppKit
 enum StatusGlyph {
     static let size = NSSize(width: 20, height: 18)
 
+    /// Where fingers on the panel land in the picture's screen. Positions run from 0 to 1 across
+    /// the panel, y downwards. The screen is cut into a few sectors and a finger shows in the
+    /// middle of its own, so the picture is only drawn again when a finger crosses into another.
+    /// Each new picture costs: the system redraws the menu bar item on every display, and
+    /// measured, that was nearly all the app did while a finger moved.
+    static func spots(for touches: [CGPoint]) -> [NSPoint] {
+        let columns = 5, rows = 3
+        var spots: [NSPoint] = []
+        for touch in touches {
+            let column = min(columns - 1, max(0, Int(touch.x * CGFloat(columns))))
+            let row = min(rows - 1, max(0, Int(touch.y * CGFloat(rows))))
+            let spot = NSPoint(x: 5 + CGFloat(column) * 2.5, y: 4.75 + CGFloat(row) * 2.5)
+            if !spots.contains(spot) { spots.append(spot) }       // two fingers in one sector are one spot
+        }
+        return spots
+    }
+
     /// A template image: the system colours it for the menu bar, the views tint it themselves.
-    static func image(_ state: MenuBarState) -> NSImage {
+    /// While touch is on, `spots` are the fingers on the panel; with none, the screen is empty.
+    /// Off looks the same here: the menu bar tells the two apart by greying the icon out.
+    static func image(_ state: MenuBarState, spots: [NSPoint] = []) -> NSImage {
         let image = NSImage(size: size, flipped: true) { _ in
             NSColor.black.set()
 
@@ -29,13 +48,10 @@ enum StatusGlyph {
             switch state {
             case .off:
                 break
-            case .on:           // a touch point and the ring around it
-                let centre = NSPoint(x: 11.6, y: 7.25)
-                NSBezierPath(ovalIn: NSRect(x: centre.x - 2, y: centre.y - 2, width: 4, height: 4)).fill()
-                let ring = NSBezierPath(ovalIn: NSRect(x: centre.x - 3.9, y: centre.y - 3.9, width: 7.8, height: 7.8))
-                ring.lineWidth = 1
-                NSColor.black.withAlphaComponent(0.55).set()
-                ring.stroke()
+            case .on:           // the fingers that are on the panel, if any
+                for spot in spots {
+                    NSBezierPath(ovalIn: NSRect(x: spot.x - 1.5, y: spot.y - 1.5, width: 3, height: 3)).fill()
+                }
             case .attention:    // an exclamation mark
                 let mark = NSBezierPath()
                 mark.lineWidth = 1.8

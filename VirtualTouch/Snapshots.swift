@@ -76,8 +76,12 @@ func writeSnapshots(to folder: String, options: [String]) -> Int32 {
         }
     }
     // The menu bar icon, at its real size and enlarged.
-    for (name, state) in [("off", MenuBarState.off), ("on", .on), ("attention", .attention)] {
-        let glyph = Image(nsImage: StatusGlyph.image(state)).renderingMode(.template).interpolation(.high)
+    let oneFinger = [CGPoint(x: 0.25, y: 0.7)]
+    let hand = [CGPoint(x: 0, y: 0), CGPoint(x: 0.45, y: 0.5), CGPoint(x: 0.5, y: 0.2), CGPoint(x: 0.7, y: 0.4), CGPoint(x: 1, y: 1)]
+    let glyphs: [(String, MenuBarState, [CGPoint])] = [("off", .off, []), ("on", .on, []), ("attention", .attention, []),
+                                                       ("touch-one", .on, oneFinger), ("touch-five", .on, hand)]
+    for (name, state, touches) in glyphs {
+        let glyph = Image(nsImage: StatusGlyph.image(state, spots: StatusGlyph.spots(for: touches))).renderingMode(.template).interpolation(.high)
         let small = glyph.foregroundStyle(.primary).padding(4).background(Color(nsColor: .windowBackgroundColor))
         let large = glyph.resizable().frame(width: 160, height: 144).foregroundStyle(.primary).padding(12)
             .background(Color(nsColor: .windowBackgroundColor))

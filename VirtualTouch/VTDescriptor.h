@@ -42,6 +42,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)shapeHandInReport:(uint8_t *)report followUp:(uint8_t *)followUp
                    length:(NSUInteger)length reportID:(uint32_t)reportID;
 
+/// Whether the descriptor also says where each finger's position sits in a report.
+@property (readonly) BOOL understandsPositions;
+
+/// Reads where the touching fingers are from a report as the panel sent it, each coordinate
+/// from 0 to 1 across the panel, with y growing downwards. Only looks; the report is not changed.
+/// Returns the number of points written (at most `capacity`), or NSNotFound when the report says
+/// nothing about fingers: positions not understood, another report, or a frame that is not understood.
+- (NSUInteger)touchingPoints:(CGPoint *)points capacity:(NSUInteger)capacity
+                    inReport:(const uint8_t *)report length:(NSUInteger)length reportID:(uint32_t)reportID;
+
 /// One line describing the understood layout, for the self-test.
 @property (readonly) NSString *layoutDescription;
 

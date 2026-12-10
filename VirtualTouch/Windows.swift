@@ -157,6 +157,8 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private var panelIsOpen = false
     private var panelClosedAt: TimeInterval = 0
     private var shownState: MenuBarState?
+    private var shownSpots: [NSPoint] = []        // the fingers the icon shows
+    private var spots: [NSPoint] = []             // the fingers on the panel
     /// Where the windows opened and whether the panel got the keyboard: the two things that
     /// depend on the displays and on a real press, and so cannot be tried without them.
     /// `log show --last 5m --predicate 'subsystem == "dev.duma.virtualtouchscreen"'` reads it.
@@ -185,6 +187,11 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         observers.append(workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.closePanel() }
         })
+        model.touchesChanged = { [weak self] touches in
+            guard let self else { return }
+            self.spots = StatusGlyph.spots(for: touches)
+            self.drawIcon()
+        }
         followModel()
     }
 
@@ -195,11 +202,20 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         } onChange: { [weak self] in
             Task { @MainActor in self?.followModel() }
         }
-        if state != shownState {
-            shownState = state
-            item.button?.image = StatusGlyph.image(state)
-        }
+        if state != .on { spots = [] }
+        drawIcon(state)
         item.button?.setAccessibilityLabel("Virtual Touch, \(text)")
+    }
+
+    /// Sets the icon's picture, and only when it would differ from the one that is there.
+    private func drawIcon(_ state: MenuBarState? = nil) {
+        guard let state = state ?? shownState else { return }
+        let fingers = state == .on ? spots : []
+        guard state != shownState || fingers != shownSpots else { return }
+        shownState = state
+        shownSpots = fingers
+        item.button?.image = StatusGlyph.image(state, spots: fingers)
+        item.button?.appearsDisabled = state == .off          // grey while touch is off
     }
 
     // MARK: The panel

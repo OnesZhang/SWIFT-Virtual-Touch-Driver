@@ -29,6 +29,13 @@ typedef NS_ENUM(NSInteger, VTConsent) {
 @property (readonly, nullable) VTPanel *panel;
 @property (readonly, nullable) NSString *displayUUID;
 
+/// Where fingers are touching the panel right now: NSPoint values from 0 to 1 across it, with y
+/// growing downwards. Empty while nothing touches, and for a panel whose reports do not say.
+@property (readonly) NSArray<NSValue *> *touchPoints;
+/// Called on the main thread when `touchPoints` has changed, at most eight times a second;
+/// the last change is always told.
+@property (copy, nullable) void (^touchPointsChangedHandler)(void);
+
 /// Called on the main thread when forwarding stops on its own, e.g. the panel was unplugged.
 @property (copy, nullable) void (^stoppedHandler)(NSString *reason);
 

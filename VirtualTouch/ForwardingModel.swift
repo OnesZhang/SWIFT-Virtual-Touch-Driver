@@ -76,6 +76,10 @@ final class ForwardingModel {
     @ObservationIgnored private var rememberedPanelName: String?
     @ObservationIgnored private var rememberedDisplayName: String?
     @ObservationIgnored private var activity: NSObjectProtocol?
+    /// Where fingers touch the panel, each coordinate from 0 to 1, told as they move. It goes
+    /// straight to the menu bar icon: kept as an observed value, it would redraw every view
+    /// many times a second.
+    @ObservationIgnored var touchesChanged: (([CGPoint]) -> Void)?
 
     init() {
         isLive = true
@@ -94,6 +98,12 @@ final class ForwardingModel {
 
         forwarder?.stoppedHandler = { [weak self] _ in
             MainActor.assumeIsolated { self?.ended() }
+        }
+        forwarder?.touchPointsChangedHandler = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let forwarder = self.forwarder else { return }
+                self.touchesChanged?(forwarder.touchPoints.map(\.pointValue))
+            }
         }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification,

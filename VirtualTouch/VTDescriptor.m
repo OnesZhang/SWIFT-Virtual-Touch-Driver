@@ -1,6 +1,15 @@
 #import "VTDescriptor.h"
 
 typedef struct { NSUInteger tipByte; uint8_t tipMask; NSUInteger identifierByte; } VTFingerSlot;
+// Where one coordinate of a finger sits: a little-endian value of `bits` bits at a whole byte.
+typedef struct { BOOL known; NSUInteger byte; uint32_t bits; int32_t minimum, maximum; } VTAxis;
+typedef struct { VTAxis x, y; } VTFingerPosition;
+
+static int32_t SignedItemValue(uint32_t value, NSUInteger size) {
+    if (size == 1) return (int8_t)value;
+    if (size == 2) return (int16_t)value;
+    return (int32_t)value;
+}
 
 @interface VTTouchDescriptor ()
 @property (readwrite) NSData *data;
@@ -15,6 +24,9 @@ typedef struct { NSUInteger tipByte; uint8_t tipMask; NSUInteger identifierByte;
     NSUInteger _contactCountByte;
     uint32_t _touchReportID;
     BOOL _layoutUnderstood;
+    // Where each slot's position sits; only for showing touches, never for what is passed on.
+    VTFingerPosition _positions[32];
+    BOOL _positionsUnderstood;
     // Hand shape: the extra contact that stays in range while fingers are down.
     BOOL _hoverActive;
     uint8_t _hoverSlot[64];
@@ -22,6 +34,35 @@ typedef struct { NSUInteger tipByte; uint8_t tipMask; NSUInteger identifierByte;
 
 - (NSUInteger)fingerSlotCount {
     return _layoutUnderstood ? _slotCount : 0;
+}
+
+- (BOOL)understandsPositions {
+    return _layoutUnderstood && _positionsUnderstood;
+}
+
+static BOOL ReadAxis(VTAxis axis, const uint8_t *report, NSUInteger length, CGFloat *result) {
+    if (axis.byte + 1 >= length) return NO;
+    uint32_t raw = (uint32_t)report[axis.byte] | ((uint32_t)report[axis.byte + 1] << 8);
+    if (axis.bits < 16) raw &= (1u << axis.bits) - 1;
+    CGFloat value = ((CGFloat)raw - axis.minimum) / (CGFloat)(axis.maximum - axis.minimum);
+    *result = MIN(MAX(value, 0), 1);
+    return YES;
+}
+
+- (NSUInteger)touchingPoints:(CGPoint *)points capacity:(NSUInteger)capacity
+                    inReport:(const uint8_t *)report length:(NSUInteger)length reportID:(uint32_t)reportID {
+    if (!self.understandsPositions || reportID != _touchReportID || _contactCountByte >= length) return NSNotFound;
+    NSUInteger count = report[_contactCountByte];
+    if (count == 0 || count > _slotCount) return NSNotFound;      // not a frame we understand
+    NSUInteger written = 0;
+    for (NSUInteger i = 0; i < count && written < capacity; i++) {
+        if (_slots[i].tipByte >= length) return NSNotFound;
+        if (!(report[_slots[i].tipByte] & _slots[i].tipMask)) continue;       // lifting
+        CGFloat x, y;
+        if (!ReadAxis(_positions[i].x, report, length, &x) || !ReadAxis(_positions[i].y, report, length, &y)) return NSNotFound;
+        points[written++] = CGPointMake(x, y);
+    }
+    return written;
 }
 
 - (NSString *)layoutDescription {
@@ -174,6 +215,8 @@ typedef struct { NSUInteger tipByte; uint8_t tipMask; NSUInteger identifierByte;
     NSUInteger topLevelStart = 0;       // where the items of the current top-level collection begin
     BOOL insideTouchScreen = NO;
     uint32_t usagePage = 0, usage = 0, reportSize = 0, reportCount = 0, reportID = 0;
+    int32_t logicalMinimum = 0, logicalMaximum = 0; uint32_t rawLogicalMaximum = 0;
+    VTFingerPosition positions[32]; memset(positions, 0, sizeof(positions));
     BOOL hasUsage = NO;
     NSMutableDictionary<NSNumber *, NSNumber *> *bits = [NSMutableDictionary dictionary];
     // Finger layout: bit offsets within the report payload (after the report ID byte).
@@ -199,6 +242,8 @@ typedef struct { NSUInteger tipByte; uint8_t tipMask; NSUInteger identifierByte;
 
         if (type == 1) {                // global
             if (tag == 0) usagePage = value;
+            else if (tag == 1) logicalMinimum = SignedItemValue(value, size);
+            else if (tag == 2) { logicalMaximum = SignedItemValue(value, size); rawLogicalMaximum = value; }
             else if (tag == 7) reportSize = value;
             else if (tag == 8) reportID = value;
             else if (tag == 9) reportCount = value;
@@ -244,6 +289,14 @@ typedef struct { NSUInteger tipByte; uint8_t tipMask; NSUInteger identifierByte;
                             result->_contactCountByte = (NSUInteger)contactCountBit / 8 + header;
                             result->_touchReportID = layoutReportID;
                             result->_layoutUnderstood = YES;
+                            BOOL everyPositionKnown = YES;
+                            for (NSUInteger s = 0; s < slotCount; s++) {
+                                result->_positions[s] = positions[s];
+                                result->_positions[s].x.byte += header;
+                                result->_positions[s].y.byte += header;
+                                if (!positions[s].x.known || !positions[s].y.known) everyPositionKnown = NO;
+                            }
+                            result->_positionsUnderstood = everyPositionKnown;
                         }
                         return result;
                     }
@@ -267,6 +320,18 @@ typedef struct { NSUInteger tipByte; uint8_t tipMask; NSUInteger identifierByte;
                         }
                     } else {                                          // contact count
                         if (reportSize == 8 && contactCountBit < 0) contactCountBit = (NSInteger)offset; else layoutValid = NO;
+                    }
+                }
+                // A finger's position follows its identifier. Anything else leaves the position
+                // unknown, which only costs the picture of the touch: it is never passed on.
+                if (isData && usagePage == 0x01 && hasUsage && (usage == 0x30 || usage == 0x31)
+                    && slotCount > 0 && pendingTipBit < 0 && reportID == layoutReportID) {
+                    VTAxis *axis = usage == 0x30 ? &positions[slotCount - 1].x : &positions[slotCount - 1].y;
+                    // A maximum such as FF FF reads as -1 when taken as signed; it is meant unsigned.
+                    int32_t maximum = logicalMaximum > logicalMinimum ? logicalMaximum : (int32_t)rawLogicalMaximum;
+                    if (!axis->known && reportCount == 1 && reportSize > 8 && reportSize <= 16 && offset % 8 == 0
+                        && logicalMinimum >= 0 && maximum > logicalMinimum) {
+                        *axis = (VTAxis){ YES, offset / 8, reportSize, logicalMinimum, maximum };
                     }
                 }
                 bits[@(reportID)] = @(offset + (NSUInteger)reportSize * reportCount);
