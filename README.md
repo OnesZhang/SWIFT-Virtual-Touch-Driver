@@ -89,7 +89,7 @@ Keep one copy of the app on the Mac. On macOS 27.3 a second build with the same 
 
 Turning the switch off removes the virtual touchscreen and gives the panel back to the system.
 
-The switch is what you asked for; the line under the display's name says what is happening. When the touchscreen is unplugged while touch is on, the app waits for it and turns touch back on a few seconds after it returns. The menu bar icon shows a touch point while touch is on and an exclamation mark when something needs you: a missing permission, a touchscreen that is not there, Touch Up in the way.
+The switch is what you asked for; the line under the display's name says what is happening. When the touchscreen is unplugged while touch is on, the app waits for it and turns touch back on a few seconds after it returns. The menu bar icon is a screen: greyed out while touch is off, and with an exclamation mark when something needs you: a missing permission, a touchscreen that is not there, Touch Up in the way. While touch is on, a dot shows in it roughly where each finger is on the touchscreen.
 
 ### Starting by itself
 
@@ -118,6 +118,7 @@ Settings shows how many reports have been passed on since touch was turned on, w
 | --- | --- |
 | `defaults write dev.duma.virtualtouchscreen ReportDumpPath <file>` | Records the panel's raw reports to a file. It grows by about 20 KB per second, so delete the key afterwards. |
 | `defaults write dev.duma.virtualtouchscreen PlainReports -bool YES` | Passes the panel's descriptor and reports on unchanged, without the hand shape. The Dock then ignores touch. |
+| `defaults write dev.duma.virtualtouchscreen NoTouchPicture -bool YES` | Leaves the fingers out of the menu bar icon, to measure what drawing them costs. Takes effect at once, without reopening the app. |
 
 `VirtualTouch --snapshot <folder>` photographs the panel and the settings window in each of their states into PNG files, without touching a device or a preference. They are the app's own windows on a painted desktop, so the glass in them is real; add `desktop` to photograph them on your desktop picture as well, and `-NSGlassTintAmount 0` or `1` to pick an end of the Liquid Glass setting. The windows are not in front while they are photographed, so a switch that is on is drawn grey.
 

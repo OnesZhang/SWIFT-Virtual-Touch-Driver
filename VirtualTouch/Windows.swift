@@ -189,7 +189,9 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         })
         model.touchesChanged = { [weak self] touches in
             guard let self else { return }
-            self.spots = StatusGlyph.spots(for: touches)
+            // Diagnostics: `defaults write dev.duma.virtualtouchscreen NoTouchPicture -bool YES` leaves
+            // the fingers out of the icon, to measure what drawing them costs. Read as it changes.
+            self.spots = UserDefaults.standard.bool(forKey: "NoTouchPicture") ? [] : StatusGlyph.spots(for: touches)
             self.drawIcon()
         }
         followModel()
