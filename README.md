@@ -131,3 +131,11 @@ Settings shows how many reports have been passed on since touch was turned on, w
 ## Background
 
 Virtual Touch grew out of work on [Touch Up](https://github.com/shueber/Touch-Up), which makes touchscreens usable on macOS by turning touches into pointer events. Virtual Touch takes the other route and lets macOS handle the touches itself.
+
+## License
+
+Copyright © 2026 Krystian Duma
+
+Virtual Touch is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. Anyone who distributes a modified version, as source or as a built app, has to make its source available under the same license.
+
+Virtual Touch is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU General Public License](LICENSE) for more details.
