@@ -316,11 +316,6 @@ static const uint64_t kTouchNoticeInterval = 125 * NSEC_PER_MSEC;
     uint8_t tidied[256];
     if (length > (CFIndex)sizeof(tidied)) { self.droppedCount++; return; }
     memcpy(tidied, report, (size_t)length);
-    // For the menu bar icon, from the report as the panel sent it; nothing here changes what is passed on.
-    CGPoint touching[10];
-    NSUInteger touchingCount = [self.touchLayout touchingPoints:touching capacity:10 inReport:report
-                                                         length:(NSUInteger)length reportID:reportID];
-    if (touchingCount != NSNotFound) [self setTouches:touching count:touchingCount];
     // The hand shape first: its extra contact takes a slot, and the unused slots must avoid its identifier too.
     uint8_t followUp[256];
     BOOL needsFollowUp = _handShape && [self.touchLayout shapeHandInReport:tidied followUp:followUp length:(NSUInteger)length reportID:reportID];
@@ -332,6 +327,12 @@ static const uint64_t kTouchNoticeInterval = 125 * NSEC_PER_MSEC;
         self.droppedCount++;
     }
     if (needsFollowUp) IOHIDUserDeviceHandleReportWithTimeStamp(_virtualDevice, mach_absolute_time(), followUp, length);
+    // For the menu bar icon, from the report as the panel sent it, and only once the touch has been
+    // passed on: redrawing the icon must not delay it. Nothing here changes what is passed on.
+    CGPoint touching[10];
+    NSUInteger touchingCount = [self.touchLayout touchingPoints:touching capacity:10 inReport:report
+                                                         length:(NSUInteger)length reportID:reportID];
+    if (touchingCount != NSNotFound) [self setTouches:touching count:touchingCount];
 }
 
 - (void)panelWasRemoved {

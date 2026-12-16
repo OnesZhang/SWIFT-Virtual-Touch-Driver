@@ -47,8 +47,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Reads where the touching fingers are from a report as the panel sent it, each coordinate
 /// from 0 to 1 across the panel, with y growing downwards. Only looks; the report is not changed.
-/// Returns the number of points written (at most `capacity`), or NSNotFound when the report says
-/// nothing about fingers: positions not understood, another report, or a frame that is not understood.
+/// Returns the number of points written (at most `capacity`); 0 also for a frame whose contact
+/// count is 0. NSNotFound when the report says nothing about fingers: positions not understood,
+/// another report, or a frame that is not understood.
 - (NSUInteger)touchingPoints:(CGPoint *)points capacity:(NSUInteger)capacity
                     inReport:(const uint8_t *)report length:(NSUInteger)length reportID:(uint32_t)reportID;
 

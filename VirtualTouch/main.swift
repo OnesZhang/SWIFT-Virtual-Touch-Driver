@@ -92,7 +92,7 @@ func runSelfTest(full: String, expected: String, expectedHand: String? = nil) ->
     let positionsOK = touch.understandsPositions
         && singlePoints?.count == 1 && near(singlePoints![0], 3508.0 / 4095, 2834.0 / 4095)
         && pairPoints?.count == 2 && near(pairPoints![0], 3508.0 / 4095, 2834.0 / 4095) && near(pairPoints![1], 3373.0 / 4095, 2467.0 / 4095)
-        && points(lifted)?.isEmpty == true && points(empty) == nil
+        && points(lifted)?.isEmpty == true && points(empty)?.isEmpty == true
     print("finger positions: \(positionsOK ? "ok" : "WRONG")")
     guard positionsOK else { return 1 }
     let same = touch.data == expectedData

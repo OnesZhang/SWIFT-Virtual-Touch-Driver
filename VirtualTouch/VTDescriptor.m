@@ -53,7 +53,8 @@ static BOOL ReadAxis(VTAxis axis, const uint8_t *report, NSUInteger length, CGFl
                     inReport:(const uint8_t *)report length:(NSUInteger)length reportID:(uint32_t)reportID {
     if (!self.understandsPositions || reportID != _touchReportID || _contactCountByte >= length) return NSNotFound;
     NSUInteger count = report[_contactCountByte];
-    if (count == 0 || count > _slotCount) return NSNotFound;      // not a frame we understand
+    if (count == 0) return 0;                                     // some panels end a touch this way
+    if (count > _slotCount) return NSNotFound;                    // not a frame we understand
     NSUInteger written = 0;
     for (NSUInteger i = 0; i < count && written < capacity; i++) {
         if (_slots[i].tipByte >= length) return NSNotFound;
