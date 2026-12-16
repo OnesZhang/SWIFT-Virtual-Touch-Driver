@@ -6,7 +6,9 @@
 #import <IOKit/hid/IOHIDKeys.h>
 #import <IOKit/hid/IOHIDUsageTables.h>
 #import <IOKit/hidsystem/IOHIDUserDevice.h>
+#import <IOKit/hidsystem/IOHIDLib.h>
 #import <mach/mach_time.h>
+#import <time.h>
 
 // Same identity as the command-line experiment that was verified on hardware.
 static NSString * const kVirtualProductName = @"Virtual Touch Test";
@@ -64,6 +66,42 @@ static BOOL IsVirtual(IOHIDDeviceRef device) {
     NSData *_touchDescriptor;
     FILE *_reportDump;      // diagnostics: every report from the panel, as hex
     BOOL _handShape;        // reports are rewritten so that macOS sees a hand of fingers
+    // For the menu bar icon: where fingers touch, and when that was last told.
+    CGPoint _touches[10];
+    NSUInteger _touchCount;
+    BOOL _touchNoticePending;
+    uint64_t _lastTouchNotice;      // nanoseconds of uptime
+}
+
+static const uint64_t kTouchNoticeInterval = 125 * NSEC_PER_MSEC;
+
+- (NSArray<NSValue *> *)touchPoints {
+    NSMutableArray<NSValue *> *points = [NSMutableArray arrayWithCapacity:_touchCount];
+    for (NSUInteger i = 0; i < _touchCount; i++) [points addObject:[NSValue valueWithPoint:_touches[i]]];
+    return points;
+}
+
+- (void)setTouches:(const CGPoint *)touches count:(NSUInteger)count {
+    if (count == _touchCount && (count == 0 || memcmp(touches, _touches, count * sizeof(CGPoint)) == 0)) return;
+    if (count) memcpy(_touches, touches, count * sizeof(CGPoint));
+    _touchCount = count;
+    if (_touchNoticePending) return;
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (now - _lastTouchNotice >= kTouchNoticeInterval) {
+        _lastTouchNotice = now;
+        if (self.touchPointsChangedHandler) self.touchPointsChangedHandler();
+        return;
+    }
+    // Too soon after the last one: tell it once the interval is over, with whatever is true then.
+    _touchNoticePending = YES;
+    __weak VTForwarder *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(_lastTouchNotice + kTouchNoticeInterval - now)), dispatch_get_main_queue(), ^{
+        VTForwarder *forwarder = weakSelf;
+        if (!forwarder) return;
+        forwarder->_touchNoticePending = NO;
+        forwarder->_lastTouchNotice = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        if (forwarder.touchPointsChangedHandler) forwarder.touchPointsChangedHandler();
+    });
 }
 
 #pragma mark - Discovery and consent
@@ -100,6 +138,18 @@ static BOOL IsVirtual(IOHIDDeviceRef device) {
 
 + (void)requestPostEventAccess {
     CGRequestPostEventAccess();
+}
+
++ (VTConsent)inputMonitoringConsent {
+    switch (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)) {
+        case kIOHIDAccessTypeGranted: return VTConsentAllowed;
+        case kIOHIDAccessTypeDenied: return VTConsentDenied;
+        default: return VTConsentNotAsked;
+    }
+}
+
++ (NSString *)inputMonitoringDeniedReason {
+    return @"Virtual Touch isn't allowed to read the touchscreen. Allow it under Privacy & Security → Input Monitoring, then quit and reopen Virtual Touch.";
 }
 
 #pragma mark - Start and stop
@@ -145,8 +195,10 @@ static BOOL IsVirtual(IOHIDDeviceRef device) {
     IOHIDManagerScheduleWithRunLoop(_manager, CFRunLoopGetMain(), kCFRunLoopCommonModes);
 
     IOReturn result = IOHIDManagerOpen(_manager, kIOHIDOptionsTypeSeizeDevice);
+    // The system's refusal has its own code, and its own way out.
+    if (result == kIOReturnNotPermitted) return VTForwarder.inputMonitoringDeniedReason;
     if (result != kIOReturnSuccess) {
-        return [NSString stringWithFormat:@"Could not open the panel (%#x). It may be in use, or input monitoring is not allowed.", result];
+        return [NSString stringWithFormat:@"Couldn't open the touchscreen (%#x). Another app may be using it.", result];
     }
 
     NSSet *devices = CFBridgingRelease(IOHIDManagerCopyDevices(_manager));
@@ -237,6 +289,7 @@ static BOOL IsVirtual(IOHIDDeviceRef device) {
 - (void)stop {
     [self tearDown];
     self.running = NO;
+    [self setTouches:NULL count:0];     // a finger that was down when the panel went away is gone
 }
 
 - (void)dealloc {
@@ -274,6 +327,12 @@ static BOOL IsVirtual(IOHIDDeviceRef device) {
         self.droppedCount++;
     }
     if (needsFollowUp) IOHIDUserDeviceHandleReportWithTimeStamp(_virtualDevice, mach_absolute_time(), followUp, length);
+    // For the menu bar icon, from the report as the panel sent it, and only once the touch has been
+    // passed on: redrawing the icon must not delay it. Nothing here changes what is passed on.
+    CGPoint touching[10];
+    NSUInteger touchingCount = [self.touchLayout touchingPoints:touching capacity:10 inReport:report
+                                                         length:(NSUInteger)length reportID:reportID];
+    if (touchingCount != NSNotFound) [self setTouches:touching count:touchingCount];
 }
 
 - (void)panelWasRemoved {

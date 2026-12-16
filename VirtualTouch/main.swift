@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // With arguments the app behaves as the original command-line experiment, so scripted tests
 // keep working; without them it is a menu bar app.
@@ -74,19 +74,67 @@ func runSelfTest(full: String, expected: String, expectedHand: String? = nil) ->
         }
         print("hand-shaped descriptor identical to the verified \(expectedHandData.count)-byte one")
     }
+    // Where the fingers are, for the menu bar icon: two real reports of the panel. One finger at
+    // (0x0DB4, 0x0B12) of 4095; then a second one arriving at (0x0D2D, 0x09A3); then a lift.
+    func points(_ report: [UInt8]) -> [CGPoint]? {
+        var found = [CGPoint](repeating: .zero, count: 10)
+        let count = touch.touchingPoints(&found, capacity: 10, inReport: report, length: UInt(report.count), reportID: 0x10)
+        return count == UInt(NSNotFound) ? nil : Array(found.prefix(Int(count)))
+    }
+    func near(_ point: CGPoint, _ x: Double, _ y: Double) -> Bool { abs(point.x - x) < 0.0005 && abs(point.y - y) < 0.0005 }
+    var single = [UInt8](repeating: 0, count: 64)
+    single[0] = 0x10; single[1] = 1; single[2] = 0; single[3] = 0xB4; single[4] = 0x0D; single[5] = 0x12; single[6] = 0x0B; single[61] = 1
+    var pair = single
+    pair[7] = 1; pair[8] = 1; pair[9] = 0x2D; pair[10] = 0x0D; pair[11] = 0xA3; pair[12] = 0x09; pair[61] = 2
+    var lifted = single; lifted[1] = 0
+    var empty = single; empty[61] = 0
+    let singlePoints = points(single), pairPoints = points(pair)
+    let positionsOK = touch.understandsPositions
+        && singlePoints?.count == 1 && near(singlePoints![0], 3508.0 / 4095, 2834.0 / 4095)
+        && pairPoints?.count == 2 && near(pairPoints![0], 3508.0 / 4095, 2834.0 / 4095) && near(pairPoints![1], 3373.0 / 4095, 2467.0 / 4095)
+        && points(lifted)?.isEmpty == true && points(empty)?.isEmpty == true
+    print("finger positions: \(positionsOK ? "ok" : "WRONG")")
+    guard positionsOK else { return 1 }
     let same = touch.data == expectedData
     print(same ? "self-test passed: identical to the verified \(expectedData.count)-byte descriptor"
                : "self-test FAILED: differs from the verified \(expectedData.count)-byte descriptor")
+    guard TouchDecision.selfTest(), SessionMarker.selfTest(), Placement.selfTest() else { return 1 }
     return same ? 0 : 1
+}
+
+/// Two copies would fight over the touchscreen, and each would show its own menu bar icon.
+@MainActor
+func quitIfAnotherCopyIsRunning() {
+    guard let identifier = Bundle.main.bundleIdentifier,
+          NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) else { return }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let alert = NSAlert()
+    alert.messageText = "Virtual Touch is already running"
+    alert.informativeText = "Quit the copy that is running from its menu bar icon, then open this one again."
+    application.activate(ignoringOtherApps: true)
+    alert.runModal()
+    exit(0)
 }
 
 let arguments = CommandLine.arguments
 if arguments.count == 4 || arguments.count == 5, arguments[1] == "--selftest" {
     exit(runSelfTest(full: arguments[2], expected: arguments[3], expectedHand: arguments.count == 5 ? arguments[4] : nil))
+} else if arguments.count >= 3, arguments[1] == "--snapshot" {
+    exit(MainActor.assumeIsolated { writeSnapshots(to: arguments[2], options: Array(arguments.dropFirst(3))) })
+} else if arguments.count >= 2, arguments[1] == "--exercise-menu" {
+    exit(MainActor.assumeIsolated { exerciseMenuBar() })
 } else if arguments.count > 1, !arguments[1].hasPrefix("-") {
     let argv = UnsafeMutableRawPointer(CommandLine.unsafeArgv)
         .assumingMemoryBound(to: UnsafePointer<CChar>.self)
     exit(VTLegacyMain(CommandLine.argc, argv))
 } else {
-    VirtualTouchApp.main()
+    MainActor.assumeIsolated {
+        quitIfAnotherCopyIsRunning()
+        let application = NSApplication.shared
+        let delegate = AppDelegate(model: ForwardingModel())
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
 }

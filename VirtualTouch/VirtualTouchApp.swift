@@ -1,161 +1,150 @@
 import SwiftUI
 
-struct VirtualTouchApp: App {
-    @State private var model = ForwardingModel()
+/// The panel under the menu bar icon: what the touchscreen is doing and one switch.
+/// Everything that is set once lives in the settings window.
+/// It lies straight on the panel's sheet of glass (see Windows.swift).
+struct ControlPanel: View {
+    static let width: CGFloat = 340
 
-    var body: some Scene {
-        MenuBarExtra {
-            ControlPanel(model: model)
-        } label: {
-            Image(systemName: model.isRunning ? "hand.tap.fill" : "hand.tap")
-                .accessibilityLabel("Virtual Touch")
+    let model: ForwardingModel
+    let showSettings: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 11) {
+                StatusBadge(state: model.menuBarState)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                    // Trouble is said by the orange badge and in full-strength text. Thin coloured
+                    // text is the first thing to get lost on clear glass.
+                    Text(model.statusText)
+                        .font(.subheadline)
+                        .foregroundStyle(model.menuBarState == .attention ? .primary : .secondary)
+                }
+                Spacer(minLength: 8)
+                TouchSwitch(model: model)
+            }
+            .padding(.horizontal, 4)
+
+            if let notice = model.notice {
+                NoticeView(notice: notice) { perform($0) }
+            }
+
+            HStack {
+                Button { showSettings() } label: { Label("Settings…", systemImage: "gearshape") }
+                Spacer()
+                Button("Quit") { NSApplication.shared.terminate(nil) }
+                    .keyboardShortcut("q")
+            }
+            .buttonStyle(.glass)
         }
-        .menuBarExtraStyle(.window)
+        .padding(14)
+        .frame(width: Self.width)
+    }
+
+    private func perform(_ action: Notice.Action) {
+        switch action {
+        case .openPostEventSettings: model.openPostEventSettings()
+        case .openInputMonitoringSettings: model.openInputMonitoringSettings()
+        case .quitTouchUp: model.quitTouchUp()
+        case .openSettings: showSettings()
+        }
     }
 }
 
-struct ControlPanel: View {
-    @Bindable var model: ForwardingModel
+/// A group of things on a sheet of glass. Glass cannot lie on glass, so a group is a faint pane:
+/// a little lighter than the sheet, or tinted for a warning.
+struct Pane: ViewModifier {
+    var tint: Color?
+    var cornerRadius: CGFloat = 16
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(edge, lineWidth: 0.5))
+    }
+
+    private var fill: Color {
+        if let tint { return tint.opacity(scheme == .dark ? 0.22 : 0.18) }
+        return .white.opacity(scheme == .dark ? 0.07 : 0.24)
+    }
+
+    private var edge: Color {
+        (tint ?? .white).opacity(scheme == .dark ? 0.14 : 0.38)
+    }
+}
+
+/// The switch that turns touch on and off. It shows what the user asked for.
+struct TouchSwitch: View {
+    let model: ForwardingModel
 
     var body: some View {
-        GlassEffectContainer(spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
-                header
-                selection
-                notices
-                startStopButton
-                footer
-            }
-            .padding(16)
-        }
-        .frame(width: 340)
-        .onAppear { model.refresh() }
-        .task {
-            // Keeps the lists and the permission state current while the panel is open.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                model.refresh()
-            }
-        }
+        Toggle("Touch", isOn: Binding(get: { model.wantsTouch }, set: { model.setWantsTouch($0) }))
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(.green)
+    }
+}
+
+/// The status picture in a circle that is filled while touch is on or needs attention, the way
+/// an active control is in Control Center.
+struct StatusBadge: View {
+    let state: MenuBarState
+    var diameter: CGFloat = 36
+
+    var body: some View {
+        Image(nsImage: StatusGlyph.image(state))
+            .renderingMode(.template)
+            .foregroundStyle(state == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+            .frame(width: diameter, height: diameter)
+            .background(fill, in: .circle)
+            .accessibilityHidden(true)
     }
 
-    private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Virtual Touch").font(.headline)
-                Text("Native touch for an external touchscreen")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Label(model.isRunning ? "Active" : "Off", systemImage: model.isRunning ? "circle.fill" : "circle")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(model.isRunning ? .green : .secondary)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .glassEffect(.regular, in: .capsule)
+    private var fill: AnyShapeStyle {
+        switch state {
+        case .on: return AnyShapeStyle(Color.green.gradient)
+        case .attention: return AnyShapeStyle(Color.orange.gradient)
+        case .off: return AnyShapeStyle(.quaternary)
         }
     }
+}
 
-    private var selection: some View {
-        VStack(spacing: 10) {
-            row("Touchscreen") {
-                if model.panels.isEmpty {
-                    Text("None connected").foregroundStyle(.secondary)
-                } else {
-                    Picker("Touchscreen", selection: $model.selectedPanelID) {
-                        ForEach(model.panels, id: \.identifier) { panel in
-                            Text(panel.name).tag(Optional(panel.identifier))
-                        }
-                    }
-                    .labelsHidden().fixedSize()
-                }
-            }
-            Divider()
-            row("Display") {
-                Picker("Display", selection: $model.selectedDisplayID) {
-                    ForEach(model.displays) { display in
-                        Text(display.name).tag(Optional(display.id))
-                    }
-                }
-                .labelsHidden().fixedSize()
-            }
-        }
-        .disabled(model.isRunning)
-        .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
-    }
+struct NoticeView: View {
+    let notice: Notice
+    let perform: (Notice.Action) -> Void
 
-    /// A form row with the label at the leading edge and the control at the trailing edge.
-    private func row(_ label: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack {
-            Text(label)
-            Spacer(minLength: 12)
-            control()
-        }
-    }
-
-    @ViewBuilder private var notices: some View {
-        if !model.hasAccess {
-            notice(symbol: "lock.shield", tint: .orange,
-                   text: "Allow Virtual Touch under Privacy & Security → Accessibility so it can create the touchscreen.",
-                   action: "Open Settings…") { model.requestAccess() }
-        }
-        if model.touchUpIsRunning && !model.isRunning {
-            notice(symbol: "exclamationmark.triangle", tint: .orange,
-                   text: "Touch Up is using the touchscreen. Quit it before starting.",
-                   action: "Quit Touch Up") { model.quitTouchUp() }
-        }
-        if let message = model.message {
-            notice(symbol: "xmark.octagon", tint: .red, text: message, action: nil) {}
-        }
-    }
-
-    private func notice(symbol: String, tint: Color, text: String, action: String?,
-                        perform: @escaping () -> Void) -> some View {
+    var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(tint)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                if let action {
-                    Button(action, action: perform).buttonStyle(.glass).controlSize(.small)
+            Image(systemName: notice.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(notice.text)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let action = notice.action {
+                    Button(title(of: action)) { perform(action) }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(12)
-        .glassEffect(.regular.tint(tint.opacity(0.18)), in: .rect(cornerRadius: 14))
+        .modifier(Pane(tint: tint))
     }
 
-    @ViewBuilder private var startStopButton: some View {
-        if model.isRunning {
-            Button { model.stop() } label: {
-                Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glass).controlSize(.large)
-        } else {
-            Button { model.start() } label: {
-                Label("Start", systemImage: "hand.tap.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent).controlSize(.large)
-            .disabled(!model.canStart)
-        }
-    }
+    private var tint: Color { notice.isError ? .red : .orange }
 
-    private var footer: some View {
-        HStack {
-            Group {
-                if model.isRunning || model.forwardedCount > 0 {
-                    Text("\(model.forwardedCount) reports passed on"
-                         + (model.droppedCount > 0 ? ", \(model.droppedCount) dropped" : ""))
-                        .monospacedDigit()
-                } else {
-                    Text("Experimental. Save your work before the first start.")
-                }
-            }
-            .font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Button("Quit") { NSApplication.shared.terminate(nil) }
-                .buttonStyle(.glass).controlSize(.small)
-                .keyboardShortcut("q")
+    private func title(of action: Notice.Action) -> String {
+        switch action {
+        case .openPostEventSettings, .openInputMonitoringSettings: return "Open System Settings…"
+        case .quitTouchUp: return "Quit Touch Up"
+        case .openSettings: return "Open Settings…"
         }
     }
 }
