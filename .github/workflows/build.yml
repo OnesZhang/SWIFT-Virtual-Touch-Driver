@@ -1,0 +1,48 @@
+name: Build Virtual Touch
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ls /Applications/Xcode*.app
+          sudo xcode-select -s /Applications/Xcode.app || true
+          xcodebuild -version
+
+      - name: Build (ad-hoc signed)
+        run: |
+          xcodebuild -project VirtualTouch.xcodeproj \
+            -target VirtualTouch \
+            -configuration Release \
+            SYMROOT="$PWD/build/Products" \
+            OBJROOT="$PWD/build/Intermediates" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM= \
+            PRODUCT_BUNDLE_IDENTIFIER=dev.duma.virtualtouchscreen \
+            build
+
+      - name: Self-test
+        run: |
+          ./build/Products/Release/VirtualTouch.app/Contents/MacOS/VirtualTouch --selftest Fixtures/elo-et2770l-full.hex Fixtures/elo-et2770l-touchscreen.hex Fixtures/elo-et2770l-hand.hex
+          echo "selftest exit: $?"
+
+      - name: Inspect signature
+        run: |
+          codesign -dvvv build/Products/Release/VirtualTouch.app 2>&1 | head -n 30
+          codesign -d --entitlements - build/Products/Release/VirtualTouch.app 2>&1 | head -n 30
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: VirtualTouch-release
+          path: build/Products/Release/VirtualTouch.app
+          retention-days: 30
