@@ -66,7 +66,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Virtual Touch 打开时或触摸屏连接时将自动开启触摸。上次异常关机后，触摸会保持关闭，直到你手动开启。"
+            "value": "Virtual Touch 打开时或触摸屏连接时将自动开启触摸。上次异常退出后，触摸会保持关闭，直到你手动开启。"
           }
         }
       }
@@ -426,7 +426,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设备控制与数据访问"
+            "value": "设备控制和数据访问"
           }
         }
       }
@@ -456,7 +456,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "由于 Virtual Touch 上次未正常退出，本次触摸保持关闭。准备好后再手动开启。"
+            "value": "上次 Virtual Touch 没有正常退出，因此本次触摸保持关闭。你准备好后再手动开启。"
           }
         }
       }
@@ -486,7 +486,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请在“系统设置 → 通用 → 登录项”中允许 Virtual Touch。"
+            "value": "请在“系统设置 → 通用 → 登录项与扩展”中允许 Virtual Touch。"
           }
         }
       }
@@ -681,12 +681,22 @@
         }
       }
     },
-    "(not connected)": {
+    "%@ (not connected)": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "（未连接）"
+            "value": "%@（未连接）"
+          }
+        }
+      }
+    },
+    "Couldn't turn touch on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开启触摸。"
           }
         }
       }

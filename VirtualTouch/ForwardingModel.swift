@@ -23,7 +23,7 @@ struct Notice: Equatable {
 /// The two lists under Privacy & Security that the app has to be allowed in.
 enum PrivacyList {
     /// Checked before the app may open the real touchscreen for itself alone.
-    static let inputMonitoring = "Input Monitoring"
+    static var inputMonitoring: String { String(localized: "Input Monitoring") }
 
     /// Checked before the app may create the virtual touchscreen. The list has had three names.
     static var postEvent: String {
@@ -417,7 +417,7 @@ final class ForwardingModel {
             droppedCount = 0
         } else {
             marker.clear()
-            failure = (reason as String?) ?? "Couldn't turn touch on."
+            failure = (reason as String?) ?? String(localized: "Couldn't turn touch on.")
             set(\.hasAccess, VTForwarder.hasPostEventAccess())
             set(\.inputMonitoring, VTForwarder.inputMonitoringConsent())
         }

@@ -58,7 +58,7 @@ struct SettingsView: View {
             // The two rows are named after the lists in System Settings they stand for.
             section("Diagnostics", footer: model.hasAccess && model.inputMonitoring == .allowed ? nil
                         : LocalizedStringKey("Virtual Touch sees a permission only after it is quit and reopened.")) {
-                row(LocalizedStringKey(PrivacyList.postEvent), symbol: "lock.shield") {
+                row(verbatim: PrivacyList.postEvent, symbol: "lock.shield") {
                     if model.hasAccess {
                         Label("Allowed", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -68,7 +68,7 @@ struct SettingsView: View {
                     }
                 }
                 Divider()
-                row(LocalizedStringKey(PrivacyList.inputMonitoring), symbol: "keyboard") {
+                row(verbatim: PrivacyList.inputMonitoring, symbol: "keyboard") {
                     if model.inputMonitoring == .allowed {
                         Label("Allowed", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -174,12 +174,21 @@ struct SettingsView: View {
     }
 
     private func row(_ title: LocalizedStringKey, symbol: String, @ViewBuilder control: () -> some View) -> some View {
+        row(title: Text(title), symbol: symbol, control: control)
+    }
+
+    /// A row whose title is already localized, such as the name of a list in System Settings.
+    private func row(verbatim title: String, symbol: String, @ViewBuilder control: () -> some View) -> some View {
+        row(title: Text(verbatim: title), symbol: symbol, control: control)
+    }
+
+    private func row(title: Text, symbol: String, @ViewBuilder control: () -> some View) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .foregroundStyle(.secondary)
                 .frame(width: 22)
                 .accessibilityHidden(true)
-            Text(title)
+            title
                 .lineLimit(1)
                 .fixedSize()
             Spacer(minLength: 12)
